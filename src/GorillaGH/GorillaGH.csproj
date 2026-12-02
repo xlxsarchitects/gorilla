@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net48;net7.0</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>GorillaGH</AssemblyName>
+    <RootNamespace>Gorilla.GH</RootNamespace>
+    <TargetExt>.gha</TargetExt>
+    <Version>1.0.0</Version>
+    <Copyright>Copyright (c) 2026 the Gorilla authors. Licensed under MPL-2.0.</Copyright>
+    <PackageLicenseExpression>MPL-2.0</PackageLicenseExpression>
+    <Title>Gorilla (Grasshopper components)</Title>
+    <Description>Gorilla Plane and Gorilla Output components for Gorilla Blocks.</Description>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <NoWarn>$(NoWarn);NU1701;NETSDK1138;CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Grasshopper" Version="8.0.23304.9001" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net7.0'">
+    <PackageReference Include="System.Drawing.Common" Version="7.0.0" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\*.cs" Link="Shared\%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Resources\*.png" LogicalName="Gorilla.GH.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>
