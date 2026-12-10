@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.3 – 2026-12-10
+
+- `GorillaInsert` uses curves and surfaces that are already selected. With one curve/surface input
+  and several selected, it inserts one Gorilla Block per curve (each linked to its own curve).
+- `GorillaLink` (Pick… in Properties) also uses a selected curve or surface.
+
 ## 1.1.2 – 2026-12-10
 
 - Python 3 now starts by itself: Gorilla starts Rhino's script plug-in and loads Python 3 the way

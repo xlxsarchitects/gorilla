@@ -69,6 +69,27 @@ namespace Gorilla
       return (Result.Success, go.Object(0).ObjectId, Links.Read(go.Object(0).Object(), kind));
     }
 
+    /// <summary>Curves and surfaces that were selected when the command started.</summary>
+    public static List<RhinoObject> PreselectedLinkables(RhinoDoc doc) =>
+      doc.Objects.GetSelectedObjects(false, false).Where(Links.IsLinkable).ToList();
+
+    /// <summary>
+    /// Takes the first preselected object that fits <paramref name="input"/> (a curve for a curve
+    /// input, a surface/polysurface/extrusion for a surface input) out of <paramref name="pool"/>.
+    /// </summary>
+    public static (Guid id, GeometryBase geometry) TakePreselected(List<RhinoObject> pool, InputSetting input)
+    {
+      foreach (var o in pool)
+      {
+        GeometryBase g = Links.Read(o, input.Kind);
+        if (g == null) continue;
+        pool.Remove(o);
+        RhinoApp.WriteLine($"Gorilla: using the selected {Links.Noun(input.Kind)} for '{input.Label}'.");
+        return (o.Id, g);
+      }
+      return (Guid.Empty, null);
+    }
+
     public static void OpenProperties(RhinoDoc doc, Guid id)
     {
       doc.Objects.UnselectAll();
@@ -87,6 +108,8 @@ namespace Gorilla
 
     protected override Result RunCommand(RhinoDoc doc, RunMode mode)
     {
+      // Curves/surfaces selected before the command are used for the block's curve/surface inputs.
+      var preselected = CommandHelpers.PreselectedLinkables(doc);
       GorillaDefinition def;
       string error;
       var defs = GorillaDefinitions.All(doc);
@@ -151,17 +174,49 @@ namespace Gorilla
         preset = current == 0 ? null : def.Presets[current - 1].Name;
       }
 
-      // Curves and surfaces
+      // One curve/surface input and several of those selected: one Gorilla Block per object.
+      var linkedInputs = def.Inputs.Where(i => i.Visible && i.IsLinked).ToList();
+      if (linkedInputs.Count == 1)
+      {
+        var only = linkedInputs[0];
+        var fitting = preselected.Where(o => Links.Read(o, only.Kind) != null).ToList();
+        if (fitting.Count > 1)
+        {
+          int ok = 0, failed = 0;
+          doc.Objects.UnselectAll();
+          foreach (var o in fitting)
+          {
+            GeometryBase g = Links.Read(o, only.Kind);
+            if (!Links.TryPlane(g, doc.ModelAbsoluteTolerance, out Plane p)) { failed++; continue; }
+            var links = new Dictionary<Guid, Guid> { [only.Id] = o.Id };
+            Guid placed = GorillaService.Insert(doc, def, Transform.PlaneToPlane(Plane.WorldXY, p), preset, links, out error);
+            if (placed == Guid.Empty) { failed++; RhinoApp.WriteLine("Gorilla: " + error); }
+            else { ok++; doc.Objects.Select(placed, true); }
+          }
+          doc.Views.Redraw();
+          RhinoApp.WriteLine($"Gorilla: inserted {ok} Gorilla Block{(ok == 1 ? "" : "s")} '{def.Name}', one per selected {Links.Noun(only.Kind)}" +
+                             (failed > 0 ? $"; {failed} failed." : "."));
+          return ok > 0 ? Result.Success : Result.Failure;
+        }
+      }
+
+      // Curves and surfaces: selected ones fill the inputs in order, the rest are asked for.
       var curveLinks = new Dictionary<Guid, Guid>();
       Plane? curvePlane = null;
       foreach (var input in def.Inputs.Where(i => i.Visible && i.IsLinked))
       {
         string noun = Links.Noun(input.Kind);
-        var gc = CommandHelpers.GetLinked(input.Kind, $"{char.ToUpper(noun[0]) + noun.Substring(1)} for '{input.Label}' <Grasshopper preview>", acceptNothing: true);
-        if (gc.result == Result.Cancel) return Result.Cancel;
-        if (gc.id == Guid.Empty) continue;
-        curveLinks[input.Id] = gc.id;
-        if (curvePlane == null && Links.TryPlane(gc.geometry, doc.ModelAbsoluteTolerance, out Plane cp))
+        var (pickedId, picked) = CommandHelpers.TakePreselected(preselected, input);
+        if (pickedId == Guid.Empty)
+        {
+          doc.Objects.UnselectAll();
+          var gc = CommandHelpers.GetLinked(input.Kind, $"{char.ToUpper(noun[0]) + noun.Substring(1)} for '{input.Label}' <Grasshopper preview>", acceptNothing: true);
+          if (gc.result == Result.Cancel) return Result.Cancel;
+          if (gc.id == Guid.Empty) continue;
+          (pickedId, picked) = (gc.id, gc.geometry);
+        }
+        curveLinks[input.Id] = pickedId;
+        if (curvePlane == null && Links.TryPlane(picked, doc.ModelAbsoluteTolerance, out Plane cp))
           curvePlane = cp;
       }
 
@@ -340,6 +395,7 @@ namespace Gorilla
     {
       Guid preferred = PreferredInput;
       PreferredInput = Guid.Empty;
+      var preselected = CommandHelpers.PreselectedLinkables(doc);
 
       var go = new GetGorillaBlock();
       go.SetCommandPrompt("Select Gorilla Blocks to link a curve or surface to");
@@ -369,10 +425,15 @@ namespace Gorilla
       }
 
       string noun = Links.Noun(input.Kind);
-      doc.Objects.UnselectAll();
-      var gc = CommandHelpers.GetLinked(input.Kind,
-        $"{char.ToUpper(noun[0]) + noun.Substring(1)} for '{input.Label}' <unlink: use Grasshopper preview>", acceptNothing: true);
-      if (gc.result == Result.Cancel) return Result.Cancel;
+      var (preId, preGeometry) = CommandHelpers.TakePreselected(preselected, input);
+      var gc = (result: Result.Success, id: preId, geometry: preGeometry);
+      if (preId == Guid.Empty)
+      {
+        doc.Objects.UnselectAll();
+        gc = CommandHelpers.GetLinked(input.Kind,
+          $"{char.ToUpper(noun[0]) + noun.Substring(1)} for '{input.Label}' <unlink: use Grasshopper preview>", acceptNothing: true);
+        if (gc.result == Result.Cancel) return Result.Cancel;
+      }
 
       int ok = 0;
       foreach (Guid id in blocks)
