@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 – 2026-12-10
+
+- **Gorilla API for scripts and AI agents**: `describe`, `define`, `configure`, `insert`, `edit`,
+  `update` and `help` as JSON in / JSON out, through the new `-GorillaApi` command (single-quoted
+  JSON works on the command line) or `Gorilla.GorillaApi.Run(action, json)` from Python/C#.
+  Everything in the Gorilla Settings window can be done without it; clear errors; one undo step each.
+
 ## 1.1.3 – 2026-12-10
 
 - `GorillaInsert` uses curves and surfaces that are already selected. With one curve/surface input

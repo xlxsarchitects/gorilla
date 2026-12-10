@@ -552,3 +552,42 @@ namespace Gorilla
     }
   }
 }
+
+namespace Gorilla
+{
+  // ---------------------------------------------------------------------------
+  // GorillaApi: the JSON API on the command line (for scripts, macros and AI agents)
+  // ---------------------------------------------------------------------------
+  public class GorillaApiCommand : Command
+  {
+    public override string EnglishName => "GorillaApi";
+
+    protected override Result RunCommand(RhinoDoc doc, RunMode mode)
+    {
+      var ga = new GetString();
+      ga.SetCommandPrompt("Action (help, describe, define, configure, insert, edit, update)");
+      ga.SetDefaultString("describe");
+      ga.AcceptNothing(true);
+      GetResult r = ga.Get();
+      if (r == GetResult.Cancel) return Result.Cancel;
+      string action = r == GetResult.String ? ga.StringResult().Trim() : "describe";
+
+      string json = "{}";
+      if (!action.Equals("help", StringComparison.OrdinalIgnoreCase))
+      {
+        var gj = new GetString();
+        gj.SetCommandPrompt("JSON request (single quotes are fine)");
+        gj.SetDefaultString("{}");
+        gj.AcceptNothing(true);
+        GetResult rj = gj.GetLiteralString();
+        if (rj == GetResult.Cancel) return Result.Cancel;
+        if (rj == GetResult.String) json = gj.StringResult();
+      }
+
+      string result = GorillaApi.Run(doc, action, json);
+      // One line, with a fixed prefix, so a script or agent can find it in the command history.
+      RhinoApp.WriteLine("GORILLA_RESULT " + result);
+      return result.StartsWith("{\"ok\":true") ? Result.Success : Result.Failure;
+    }
+  }
+}

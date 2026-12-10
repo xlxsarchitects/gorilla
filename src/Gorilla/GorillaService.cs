@@ -111,14 +111,21 @@ namespace Gorilla
     // --- blocks ------------------------------------------------------------------------
 
     public static Guid Insert(RhinoDoc doc, GorillaDefinition def, Transform placement, string preset,
-                              IDictionary<Guid, Guid> curveLinks, out string error)
+                              IDictionary<Guid, Guid> curveLinks, out string error) =>
+      Insert(doc, def, placement, preset, curveLinks, null, out error);
+
+    /// <summary>Inserts a Gorilla Block with its own values (stored values by input id) from the start.</summary>
+    public static Guid Insert(RhinoDoc doc, GorillaDefinition def, Transform placement, string preset,
+                              IDictionary<Guid, Guid> curveLinks, IDictionary<Guid, string> values, out string error)
     {
       var data = new GorillaBlockData { DefinitionId = def.Id };
       data.SetPreset(def, preset);
       foreach (var input in def.Inputs.Where(i => i.Visible))
         data.Values[input.Id] = input.EffectiveDefault;
       if (curveLinks != null)
-        foreach (var kv in curveLinks) data.Values[kv.Key] = kv.Value.ToString();
+        foreach (var kv in curveLinks) data.Values[kv.Key] = kv.Value == Guid.Empty ? string.Empty : kv.Value.ToString();
+      if (values != null)
+        foreach (var kv in values) data.SetValue(def, kv.Key, kv.Value);
 
       Plane? anchor = AnchorPlane(doc, def, data);
       if (anchor.HasValue) placement = Transform.PlaneToPlane(Plane.WorldXY, anchor.Value);

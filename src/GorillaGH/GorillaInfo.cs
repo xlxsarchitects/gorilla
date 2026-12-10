@@ -37,7 +37,7 @@ namespace Gorilla.GH
     public override Guid Id => new Guid("8e4ab459-dd2b-405a-b00f-89719175a906");
     public override string AuthorName => "Gorilla";
     public override string AuthorContact => "Licensed under the Mozilla Public License 2.0 (MPL-2.0)";
-    public override string Version => "1.1.3";
+    public override string Version => "1.2.0";
   }
 
   /// <summary>Gives the Gorilla tab its icon.</summary>
