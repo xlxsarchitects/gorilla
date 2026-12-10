@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.1 – 2026-12-10
+
+- Fix: Python scripts failed with "The given key was not present in the dictionary".
+- Python errors now show the line number in the script.
+
 ## 1.1.0 – 2026-12-10
 
 - **Python scripts as source**: a Gorilla definition can run a Python 3 script instead of a

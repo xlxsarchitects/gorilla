@@ -77,10 +77,13 @@ namespace Gorilla
         foreach (var kv in variables)
           set.Invoke(inputs, new[] { kv.Key, kv.Value, defaults[0], defaults[1] });
 
+        // Declare the output with a value (null), like Set(name, null): the one-argument Set(name)
+        // makes Run fail with "The given key was not present in the dictionary" (Rhino 8.38).
         object outputs = ctxType.GetProperty("Outputs").GetValue(ctx);
-        outputs.GetType().GetMethods()
-          .First(m => m.Name == "Set" && m.GetParameters().Length == 1 && m.GetParameters()[0].ParameterType == typeof(string))
-          .Invoke(outputs, new object[] { ItemsVariable });
+        MethodInfo setOut = outputs.GetType().GetMethods()
+          .First(m => m.Name == "Set" && !m.IsGenericMethod && m.GetParameters().Length == 4 && m.GetParameters()[0].ParameterType == typeof(string));
+        object[] outDefaults = setOut.GetParameters().Skip(2).Select(p => p.HasDefaultValue ? p.DefaultValue : (object)false).ToArray();
+        setOut.Invoke(outputs, new[] { ItemsVariable, null, outDefaults[0], outDefaults[1] });
 
         _cachedCode.GetType().GetMethod("Run", new[] { ctxType }).Invoke(_cachedCode, new[] { ctx });
 
@@ -171,7 +174,16 @@ namespace Gorilla
       string msg = (ex.Message ?? ex.GetType().Name).Replace("\r", "");
       msg = string.Join(" / ", msg.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith("Traceback")).Take(4));
       // The prelude adds one line in front of the script.
-      return Regex.Replace(msg, @"line (\d+)", m => "line " + Math.Max(1, int.Parse(m.Groups[1].Value) - 1));
+      msg = Regex.Replace(msg, @"line (\d+)", m => "line " + Math.Max(1, int.Parse(m.Groups[1].Value) - 1));
+
+      // Rhino's ExecuteException carries the position as "[line:column]".
+      if (!msg.Contains("line "))
+      {
+        string pos = ex.GetType().GetProperty("Position")?.GetValue(ex)?.ToString();
+        Match p = pos == null ? Match.Empty : Regex.Match(pos, @"(\d+)\s*:\s*\d+");
+        if (p.Success) msg += $" (line {Math.Max(1, int.Parse(p.Groups[1].Value) - 1)})";
+      }
+      return msg;
     }
   }
 }
