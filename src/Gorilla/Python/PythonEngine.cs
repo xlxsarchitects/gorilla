@@ -105,10 +105,17 @@ namespace Gorilla
       }
     }
 
+    // Rhino's script plug-in (RhinoCodePlugin): it registers the script languages, Python 3 among
+    // them. In a fresh Rhino it only starts when the Script Editor is opened, so Gorilla starts it.
+    private static readonly Guid RhinoCodePlugInId = new Guid("c9cba87a-23ce-4f15-a918-97645c05cde7");
+
     private static bool EnsureLanguage(out string error)
     {
       error = null;
       if (_language != null) return true;
+
+      try { Rhino.PlugIns.PlugIn.LoadPlugIn(RhinoCodePlugInId); }
+      catch { /* not fatal: the runtime may already be up */ }
 
       _asm = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "Rhino.Runtime.Code");
       if (_asm == null)
@@ -123,25 +130,62 @@ namespace Gorilla
       object registry = rhinoCode.GetProperty("Languages").GetValue(null);
       object python3 = specType.GetProperty("Python3").GetValue(null);
       Type regType = registry.GetType();
+      Func<object> latest = () => regType.GetMethod("QueryLatest", new[] { specType })?.Invoke(registry, new[] { python3 });
 
-      object language = regType.GetMethod("QueryLatest", new[] { specType })?.Invoke(registry, new[] { python3 });
+      object language = latest();
       if (language == null)
       {
-        // Rhino loads Python 3 on first use; ask the registry's loader for it.
+        // Load it the way the Script Editor does (first use can install Python, with a progress bar).
         RhinoApp.WriteLine("Gorilla: starting Python 3 (the first time can take a few seconds)…");
-        if (regType.GetMethod("QueryAwaiting", new[] { specType })?.Invoke(registry, new[] { python3 }) is IEnumerable waiting)
-          foreach (object w in waiting)
-          {
-            if (w.GetType().GetProperty("Loader")?.GetValue(w) is Delegate loader)
-              language = loader.DynamicInvoke();
-            if (language != null) break;
-          }
+        try
+        {
+          object reporter = CreateLoadReporter();
+          MethodInfo wait = regType.GetMethods().FirstOrDefault(m => m.Name == "WaitLoadComplete" &&
+            m.GetParameters().Length == 2 && m.GetParameters()[0].ParameterType == specType);
+          if (reporter != null && wait != null) wait.Invoke(registry, new[] { python3, reporter });
+        }
+        catch (Exception ex) { RhinoApp.WriteLine("Gorilla: loading Python 3: " + (ex.InnerException ?? ex).Message); }
+        language = latest();
       }
-      if (language == null) { error = "Python 3 is not available in this Rhino (open the Script Editor once to install it)."; return false; }
+      if (language == null && regType.GetMethod("Query", Type.EmptyTypes)?.Invoke(registry, null) is IEnumerable loaded)
+      {
+        // Already loaded, but not matched by the spec (other Rhino service release).
+        language = loaded.Cast<object>().FirstOrDefault(l => (iLanguage.GetProperty("Id")?.GetValue(l)?.ToString() ?? "")
+          .IndexOf("pythonnet", StringComparison.OrdinalIgnoreCase) >= 0);
+      }
+      if (language == null && regType.GetMethod("QueryAwaiting", new[] { specType })?.Invoke(registry, new[] { python3 }) is IEnumerable waiting)
+      {
+        // Last resort: the registry's own loader for Python 3.
+        foreach (object w in waiting)
+        {
+          if (w.GetType().GetProperty("Loader")?.GetValue(w) is Delegate loader) language = loader.DynamicInvoke();
+          if (language != null) break;
+        }
+      }
+      if (language == null)
+      {
+        error = "Python 3 could not be started in this Rhino. Opening the Script Editor once (Tools > Script > Edit) installs it.";
+        return false;
+      }
 
       regType.GetMethod("WaitStatusComplete", new[] { iLanguage })?.Invoke(registry, new[] { language });
       _language = language;
       return true;
+    }
+
+    /// <summary>Rhino's own load reporter (shows progress in Rhino's status bar), if available.</summary>
+    private static object CreateLoadReporter()
+    {
+      const string name = "RhinoCodePlatform.Rhino3D.Languages.RhinoProgressBarLanguageLoadReporter";
+      Type t = AppDomain.CurrentDomain.GetAssemblies()
+        .Where(a => a.GetName().Name == "RhinoCodePlatform.Rhino3D")
+        .Select(a => a.GetType(name, false)).FirstOrDefault(x => x != null);
+      if (t == null)
+      {
+        try { t = Assembly.Load("RhinoCodePlatform.Rhino3D").GetType(name, false); }
+        catch { return null; }
+      }
+      return t == null ? null : Activator.CreateInstance(t);
     }
 
     private static List<Row> ToRows(object value)

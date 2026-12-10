@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.2 – 2026-12-10
+
+- Python 3 now starts by itself: Gorilla starts Rhino's script plug-in and loads Python 3 the way
+  the Script Editor does (with Rhino's progress bar). Opening the Script Editor first is no longer needed.
+
 ## 1.1.1 – 2026-12-10
 
 - Fix: Python scripts failed with "The given key was not present in the dictionary".
