@@ -78,6 +78,32 @@ namespace Gorilla
     [DataMember(Order = 7)] public List<OutputSetting> Outputs { get; set; } = new List<OutputSetting>();
     [DataMember(Order = 8)] public List<Guid> PresetInputs { get; set; } = new List<Guid>();
     [DataMember(Order = 9)] public List<PresetSetting> Presets { get; set; } = new List<PresetSetting>();
+    /// <summary>"Grasshopper" or "Python". GhPath is the source file of either kind.</summary>
+    [DataMember(Order = 10)] public string SourceKindName { get; set; } = "Grasshopper";
+    /// <summary>The Python script when it is embedded in the .3dm (no GhPath).</summary>
+    [DataMember(Order = 11)] public string ScriptCode { get; set; }
+
+    public bool IsPython => string.Equals(SourceKindName, "Python", StringComparison.OrdinalIgnoreCase);
+    public bool IsEmbeddedScript => IsPython && string.IsNullOrEmpty(GhPath);
+
+    public static bool IsPythonFile(string path) =>
+      string.Equals(Path.GetExtension(path ?? ""), ".py", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>"Grasshopper: door.gh", "Python: door.py" or "Python (embedded)".</summary>
+    public string SourceLabel =>
+      !IsPython ? $"Grasshopper: {Path.GetFileName(GhPath ?? "")}"
+      : IsEmbeddedScript ? "Python (embedded in the .3dm)" : $"Python: {Path.GetFileName(GhPath)}";
+
+    /// <summary>The Python script: the embedded code or the linked .py file.</summary>
+    public string GetScriptText(RhinoDoc doc, out string error)
+    {
+      error = null;
+      if (IsEmbeddedScript) return ScriptCode ?? string.Empty;
+      string path = ResolveGhPath(doc);
+      if (path == null) { error = $"Python file not found: {GhPath}"; return null; }
+      try { return File.ReadAllText(path); }
+      catch (Exception ex) { error = ex.Message; return null; }
+    }
 
     public PlaneMode PlaneMode
     {
@@ -104,6 +130,7 @@ namespace Gorilla
       foreach (var p in Presets) p.Values = p.Values ?? new List<PresetValue>();
       if (Id == Guid.Empty) Id = Guid.NewGuid();
       if (string.IsNullOrWhiteSpace(Name)) Name = "Gorilla Block";
+      if (string.IsNullOrWhiteSpace(SourceKindName)) SourceKindName = IsPythonFile(GhPath) ? "Python" : "Grasshopper";
       return this;
     }
 
@@ -169,7 +196,8 @@ namespace Gorilla
       {
         if (mapped.ContainsKey(s)) continue;
         s.Visible = !(s.GhName ?? "").StartsWith(GorillaIds.HiddenPrefix, StringComparison.Ordinal);
-        s.DisplayName = (s.GhName ?? "").TrimStart('_');
+        if (string.IsNullOrWhiteSpace(s.DisplayName) || s.DisplayName == s.GhName)
+          s.DisplayName = (s.GhName ?? "").TrimStart('_');
         result.Add(s);
       }
       Inputs = result;

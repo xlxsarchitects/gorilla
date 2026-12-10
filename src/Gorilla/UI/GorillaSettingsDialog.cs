@@ -43,6 +43,11 @@ namespace Gorilla
     private readonly GridView _presets = new GridView { ShowHeader = true, Height = 230 };
     private readonly Label _presetHint = new Label { Wrap = WrapMode.Word, TextColor = Colors.Gray };
     private readonly TabControl _tabs = new TabControl();
+    private readonly TextArea _script = new TextArea { Wrap = false, AcceptsTab = true, AcceptsReturn = true, Font = Fonts.Monospace(10) };
+    private readonly Label _scriptInfo = new Label { Wrap = WrapMode.Word };
+    private readonly Label _scriptCheck = new Label { Wrap = WrapMode.Word, TextColor = Colors.Gray };
+    private Button _embedButton, _saveAsButton, _templateButton;
+    private const int ScriptTab = 4;
     private readonly Control _editor;
 
     /// <summary>Ids of definitions that changed (their blocks must be rebuilt).</summary>
@@ -63,8 +68,10 @@ namespace Gorilla
       // ---- left: definitions -------------------------------------------------------
       _list.SelectedIndexChanged += (s, e) => SelectDefinition(_list.SelectedIndex >= 0 ? _defs[_list.SelectedIndex] : null);
 
-      var newButton = new Button { Text = "New…", ToolTip = "New Gorilla Settings from a Grasshopper file" };
+      var newButton = new Button { Text = "New…", ToolTip = "New Gorilla Settings from a Grasshopper file (.gh) or Python script (.py)" };
       newButton.Click += (s, e) => NewFromGh();
+      var newScriptButton = new Button { Text = "New script", ToolTip = "New Gorilla Settings with a Python script stored in this .3dm" };
+      newScriptButton.Click += (s, e) => NewScript();
       var importButton = new Button { Text = "Import…", ToolTip = "Import a .gorilla file" };
       importButton.Click += (s, e) => ImportFile();
       var exportButton = new Button { Text = "Export…", ToolTip = "Save these settings as a .gorilla file to reuse in other projects" };
@@ -79,7 +86,7 @@ namespace Gorilla
         {
           new Label { Text = "Gorilla definitions", Font = SystemFonts.Bold() },
           new TableRow(_list) { ScaleHeight = true },
-          new TableLayout { Spacing = new Size(4, 4), Rows = { new TableRow(newButton, importButton), new TableRow(exportButton, deleteButton) } },
+          new TableLayout { Spacing = new Size(4, 4), Rows = { new TableRow(newButton, newScriptButton), new TableRow(importButton, exportButton), new TableRow(deleteButton, null) } },
         },
       };
 
@@ -88,7 +95,13 @@ namespace Gorilla
       _tabs.Pages.Add(new TabPage { Text = "Inputs", Content = BuildInputs(), Padding = new Padding(8) });
       _tabs.Pages.Add(new TabPage { Text = "Outputs", Content = BuildOutputs(), Padding = new Padding(8) });
       _tabs.Pages.Add(new TabPage { Text = "Presets", Content = BuildPresets(), Padding = new Padding(8) });
-      _tabs.SelectedIndexChanged += (s, e) => { if (_tabs.SelectedIndex == 3) RefreshPresetColumns(); };
+      _tabs.Pages.Add(new TabPage { Text = "Script", Content = BuildScript(), Padding = new Padding(8) });
+      _tabs.SelectedIndexChanged += (s, e) =>
+      {
+        // A Python script's @-header defines the inputs: keep the other tabs in step with it.
+        if (_current?.IsPython == true && _tabs.SelectedIndex != ScriptTab) SyncScript(quiet: true);
+        if (_tabs.SelectedIndex == 3) RefreshPresetColumns();
+      };
       _editor = _tabs;
 
       DefaultButton = new Button { Text = "OK" };
@@ -137,16 +150,25 @@ namespace Gorilla
         if (_current == null) return;
         string path = PickGhFile();
         if (path == null) return;
+        _current.SourceKindName = GorillaDefinition.IsPythonFile(path) ? "Python" : "Grasshopper";
         _current.SetGhPath(path, _doc);
         Reload();
       };
-      var reload = new Button { Text = "Reload", ToolTip = "Read inputs and outputs from the Grasshopper file again" };
+      var reload = new Button { Text = "Reload", ToolTip = "Read inputs and outputs from the source again" };
       reload.Click += (s, e) => Reload();
-      var open = new Button { Text = "Open in Grasshopper" };
+      var open = new Button { Text = "Open" , ToolTip = "Open the .gh in Grasshopper, the .py in your editor, or an embedded script on the Script tab" };
       open.Click += (s, e) =>
       {
-        string p = _current?.ResolveGhPath(_doc);
-        if (p != null) RhinoApp.RunScript($"_-Grasshopper _Document _Open \"{p}\" _Enter", false);
+        if (_current == null) return;
+        if (_current.IsEmbeddedScript) { _tabs.SelectedIndex = ScriptTab; return; }
+        string p = _current.ResolveGhPath(_doc);
+        if (p == null) return;
+        if (_current.IsPython)
+        {
+          try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(p) { UseShellExecute = true }); }
+          catch (Exception ex) { MessageBox.Show(this, ex.Message, "Gorilla", MessageBoxType.Error); }
+        }
+        else RhinoApp.RunScript($"_-Grasshopper _Document _Open \"{p}\" _Enter", false);
       };
 
       _planeMode.Items.Add("Block plane – generate at the world origin, then place it with the block (fast; moving needs no re-run)");
@@ -159,7 +181,7 @@ namespace Gorilla
 
       var layout = new DynamicLayout { Spacing = new Size(8, 8) };
       layout.AddRow(new Label { Text = "Name", VerticalAlignment = VerticalAlignment.Center }, _name);
-      layout.AddRow(new Label { Text = "Grasshopper file" }, _ghFile);
+      layout.AddRow(new Label { Text = "Source" }, _ghFile);
       layout.AddRow(null, new StackLayout { Orientation = Orientation.Horizontal, Spacing = 6, Items = { browse, reload, open } });
       layout.AddRow(new Label { Text = "Gorilla Plane" }, _planeMode);
       layout.AddRow(null, new Label
@@ -438,6 +460,127 @@ namespace Gorilla
       _presets.DataStore = _current.Presets.ToList();
     }
 
+    // ---- Script tab ----------------------------------------------------------------------
+
+    private Control BuildScript()
+    {
+      _script.TextChanged += (s, e) =>
+      {
+        if (_loading || _current == null || !_current.IsEmbeddedScript) return;
+        _current.ScriptCode = _script.Text;
+        _scriptCheck.Text = "Edited. Inputs are updated when you leave this tab, click Check, or press OK.";
+      };
+
+      var check = new Button { Text = "Check", ToolTip = "Read the @-lines and update the inputs and outputs" };
+      check.Click += (s, e) => SyncScript(quiet: false);
+
+      _embedButton = new Button { Text = "Embed a copy", ToolTip = "Store the script in this .3dm and edit it here (stops following the file)" };
+      _embedButton.Click += (s, e) =>
+      {
+        if (_current == null || !_current.IsPython || _current.IsEmbeddedScript) return;
+        string text = _current.GetScriptText(_doc, out string error);
+        if (text == null) { MessageBox.Show(this, error, "Gorilla", MessageBoxType.Warning); return; }
+        _current.ScriptCode = text;
+        _current.GhPath = null;
+        _current.GhRelativePath = null;
+        SelectDefinition(_current);
+      };
+
+      _saveAsButton = new Button { Text = "Save as .py…", ToolTip = "Save the embedded script to a file and link to it" };
+      _saveAsButton.Click += (s, e) =>
+      {
+        if (_current == null || !_current.IsEmbeddedScript) return;
+        var fd = new Rhino.UI.SaveFileDialog { Title = "Save the Python script", Filter = "Python script (*.py)|*.py", FileName = _current.Name + ".py" };
+        if (!fd.ShowSaveDialog()) return;
+        try
+        {
+          File.WriteAllText(fd.FileName, _current.ScriptCode ?? "");
+          _current.SetGhPath(fd.FileName, _doc);
+          SelectDefinition(_current);
+        }
+        catch (Exception ex) { MessageBox.Show(this, ex.Message, "Gorilla", MessageBoxType.Error); }
+      };
+
+      _templateButton = new Button { Text = "Example", ToolTip = "Replace the script with a small example to start from" };
+      _templateButton.Click += (s, e) =>
+      {
+        if (_current == null || !_current.IsEmbeddedScript) return;
+        if (!string.IsNullOrWhiteSpace(_script.Text) &&
+            MessageBox.Show(this, "Replace the current script with the example?", "Gorilla", MessageBoxButtons.YesNo, MessageBoxType.Question) != DialogResult.Yes)
+          return;
+        _script.Text = PythonHeader.Template;
+        SyncScript(quiet: true);
+      };
+
+      return new TableLayout
+      {
+        Spacing = new Size(6, 6),
+        Rows =
+        {
+          _scriptInfo,
+          new TableRow(_script) { ScaleHeight = true },
+          new TableLayout { Spacing = new Size(6, 0), Rows = { new TableRow(check, _embedButton, _saveAsButton, _templateButton, null) } },
+          _scriptCheck,
+          new Label
+          {
+            Text = "Inputs are @-lines: # @number width min=400 max=1200 default=900 · # @list style items=\"A|B\" · # @toggle glass default=true · " +
+                   "# @curve outline · # @surface facade · # @output frame. Each name is a Python variable; also plane (the block's plane) and " +
+                   "add(geometry, layer=, name=, color=(r,g,b), output=). Runs on Rhino's Python 3.",
+            TextColor = Colors.Gray, Wrap = WrapMode.Word,
+          },
+        },
+      };
+    }
+
+    private void ShowScript(GorillaDefinition def)
+    {
+      bool python = def?.IsPython == true, embedded = def?.IsEmbeddedScript == true;
+      _script.ReadOnly = !embedded;
+      _embedButton.Enabled = python && !embedded;
+      _saveAsButton.Enabled = embedded;
+      _templateButton.Enabled = embedded;
+      _scriptCheck.Text = string.Empty;
+      if (def == null) { _scriptInfo.Text = ""; _script.Text = ""; return; }
+      if (!python)
+      {
+        _scriptInfo.Text = "This definition runs a Grasshopper file. Use New script (left) or Change… (General) for a Python script.";
+        _script.Text = "";
+        return;
+      }
+      if (embedded)
+      {
+        _scriptInfo.Text = "Python script stored in this .3dm. Edit it here; blocks update when you press OK.";
+        _script.Text = def.ScriptCode ?? "";
+      }
+      else
+      {
+        _scriptInfo.Text = $"Linked file: {def.ResolveGhPath(_doc) ?? def.GhPath + " (not found)"}. Edit it in your own editor, then Reload (General) or run GorillaUpdate.";
+        _script.Text = def.GetScriptText(_doc, out string error) ?? ("# " + error);
+      }
+    }
+
+    /// <summary>Reads the script's @-lines into the inputs and outputs.</summary>
+    private void SyncScript(bool quiet)
+    {
+      if (_current == null || !_current.IsPython) return;
+      bool ok = GorillaService.SyncWithGrasshopper(_doc, _current, out string warnings);
+      _inputs.DataStore = _current.Inputs.ToList();
+      _outputs.DataStore = _current.Outputs.ToList();
+      string summary = $"{_current.Inputs.Count} input(s): {string.Join(", ", _current.Inputs.Select(i => i.GhName))} · " +
+                       $"{_current.Outputs.Count} output(s): {string.Join(", ", _current.Outputs.Select(o => o.Name))}";
+      _scriptCheck.Text = ok ? (warnings == null ? summary : summary + "\n" + warnings) : warnings;
+      if (!quiet && !ok) MessageBox.Show(this, warnings, "Gorilla", MessageBoxType.Warning);
+    }
+
+    private void NewScript()
+    {
+      var def = new GorillaDefinition { Name = UniqueName("Python block", Guid.Empty), SourceKindName = "Python", ScriptCode = PythonHeader.Template };
+      GorillaService.SyncWithGrasshopper(_doc, def, out _);
+      _defs.Add(def);
+      RefreshList(def);
+      _tabs.SelectedIndex = ScriptTab;
+    }
+
     // ---- selection / list ----------------------------------------------------------------
 
     private void RefreshList(GorillaDefinition select)
@@ -460,7 +603,9 @@ namespace Gorilla
       try
       {
         _name.Text = def?.Name ?? "";
-        _ghFile.Text = def == null ? "" : (def.ResolveGhPath(_doc) ?? def.GhPath + "  (not found)");
+        _ghFile.Text = def == null ? "" : def.IsEmbeddedScript ? def.SourceLabel
+                     : $"{(def.IsPython ? "Python" : "Grasshopper")}: {def.ResolveGhPath(_doc) ?? def.GhPath + "  (not found)"}";
+        ShowScript(def);
         _planeMode.SelectedIndex = def == null ? -1 : (def.PlaneMode == PlaneMode.World ? 1 : 0);
         _inputs.DataStore = def?.Inputs.ToList();
         _outputs.DataStore = def?.Outputs.ToList();
@@ -481,8 +626,8 @@ namespace Gorilla
     {
       var fd = new Rhino.UI.OpenFileDialog
       {
-        Title = "Choose the Grasshopper definition",
-        Filter = "Grasshopper files (*.gh;*.ghx)|*.gh;*.ghx",
+        Title = "Choose the Grasshopper definition or Python script",
+        Filter = "Grasshopper or Python (*.gh;*.ghx;*.py)|*.gh;*.ghx;*.py",
       };
       return fd.ShowOpenDialog() ? fd.FileName : null;
     }
@@ -491,7 +636,11 @@ namespace Gorilla
     {
       string path = PickGhFile();
       if (path == null) return;
-      var def = new GorillaDefinition { Name = Path.GetFileNameWithoutExtension(path) };
+      var def = new GorillaDefinition
+      {
+        Name = Path.GetFileNameWithoutExtension(path),
+        SourceKindName = GorillaDefinition.IsPythonFile(path) ? "Python" : "Grasshopper",
+      };
       def.Name = UniqueName(def.Name, def.Id);
       def.SetGhPath(path, _doc);
       if (!GorillaService.SyncWithGrasshopper(_doc, def, out string error))
@@ -567,6 +716,7 @@ namespace Gorilla
 
     private bool Commit()
     {
+      if (_current?.IsPython == true) SyncScript(quiet: true);
       foreach (var d in _defs)
       {
         if (string.IsNullOrWhiteSpace(d.Name)) d.Name = Path.GetFileNameWithoutExtension(d.GhPath ?? "Gorilla Block");

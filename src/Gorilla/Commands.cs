@@ -90,7 +90,7 @@ namespace Gorilla
       GorillaDefinition def;
       string error;
       var defs = GorillaDefinitions.All(doc);
-      const string browse = "Browse for a .gh or .gorilla file…";
+      const string browse = "Browse for a .gh, .py or .gorilla file…";
 
       if (mode == RunMode.Interactive)
       {
@@ -105,8 +105,8 @@ namespace Gorilla
         {
           var fd = new Rhino.UI.OpenFileDialog
           {
-            Title = "Grasshopper definition or Gorilla Settings",
-            Filter = "Grasshopper or Gorilla (*.gh;*.ghx;*.gorilla)|*.gh;*.ghx;*.gorilla",
+            Title = "Grasshopper definition, Python script or Gorilla Settings",
+            Filter = "Grasshopper, Python or Gorilla (*.gh;*.ghx;*.py;*.gorilla)|*.gh;*.ghx;*.py;*.gorilla",
           };
           if (!fd.ShowOpenDialog()) return Result.Cancel;
           def = CommandHelpers.DefinitionFromFile(doc, fd.FileName, out error);
@@ -120,7 +120,7 @@ namespace Gorilla
       else
       {
         var gs = new GetString();
-        gs.SetCommandPrompt("Gorilla definition name, or path to a .gh/.gorilla file");
+        gs.SetCommandPrompt("Gorilla definition name, or path to a .gh/.py/.gorilla file");
         if (gs.Get() != GetResult.String) return Result.Cancel;
         string text = gs.StringResult().Trim().Trim('"');
         def = defs.FirstOrDefault(d => string.Equals(d.Name, text, StringComparison.OrdinalIgnoreCase))
@@ -447,8 +447,25 @@ namespace Gorilla
       if (go.Get() != GetResult.Object) return Result.Cancel;
 
       var def = GorillaDefinitions.ForBlock(doc, GorillaBlockData.Read(go.Object(0).Object()));
-      string path = def?.ResolveGhPath(doc);
-      if (path == null) return CommandHelpers.Fail($"Grasshopper file not found: {def?.GhPath}");
+      if (def == null) return CommandHelpers.Fail("The Gorilla Settings of this block are missing.");
+
+      if (def.IsEmbeddedScript)
+      {
+        // The script lives in the .3dm: edit it on the Script tab of Gorilla Settings.
+        RhinoApp.RunScript("_GorillaSettings", false);
+        return Result.Success;
+      }
+
+      string path = def.ResolveGhPath(doc);
+      if (path == null) return CommandHelpers.Fail($"Source file not found: {def.GhPath}");
+
+      if (def.IsPython)
+      {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }); }
+        catch (Exception ex) { return CommandHelpers.Fail($"Could not open {path}: {ex.Message}"); }
+        RhinoApp.WriteLine("Gorilla: after saving the script, run GorillaUpdate to refresh the blocks.");
+        return Result.Success;
+      }
 
       RhinoApp.RunScript($"_-Grasshopper _Document _Open \"{path}\" _Enter", false);
       RhinoApp.WriteLine("Gorilla: after saving changes in Grasshopper, run GorillaUpdate to refresh the blocks.");

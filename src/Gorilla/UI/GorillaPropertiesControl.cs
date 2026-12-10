@@ -100,7 +100,7 @@ namespace Gorilla
       layout.AddRow(header);
       layout.AddRow(new Label
       {
-        Text = $"{_def.PlaneMode} plane · {System.IO.Path.GetFileName(_def.GhPath)}",
+        Text = $"{_def.PlaneMode} plane · {_def.SourceLabel}",
         TextColor = Colors.Gray,
         Font = SystemFonts.Default(SystemFonts.Default().Size - 1),
       });
@@ -146,8 +146,8 @@ namespace Gorilla
 
       var settings = new Button { Text = "Gorilla Settings…" };
       settings.Click += (s, e) => RhinoApp.RunScript("_GorillaSettings", false);
-      var gh = new Button { Text = "Grasshopper" };
-      gh.ToolTip = "Open the Grasshopper file of this Gorilla Block";
+      var gh = new Button { Text = _def.IsPython ? "Script" : "Grasshopper" };
+      gh.ToolTip = _def.IsPython ? "Open the Python script of this Gorilla Block" : "Open the Grasshopper file of this Gorilla Block";
       gh.Click += (s, e) => RhinoApp.RunScript("_GorillaOpenGrasshopper", false);
       layout.AddRow(new StackLayout { Orientation = Orientation.Horizontal, Spacing = 6, Items = { settings, gh } });
       layout.Add(null);

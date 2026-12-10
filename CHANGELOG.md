@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0 – 2026-12-10
+
+- **Python scripts as source**: a Gorilla definition can run a Python 3 script instead of a
+  Grasshopper file, linked as a `.py` file or embedded in the .3dm and edited on the new
+  **Script** tab of Gorilla Settings (*New script* starts from an example).
+- Inputs declared in `# @number / @integer / @even / @odd / @list / @toggle / @curve /
+  @surface / @output` comment lines; geometry added with `add(...)` (layer, name, colour, output).
+- `GorillaInsert` and Gorilla Settings accept `.py` files.
+
 ## 1.0.0 – 2026-12-02
 
 First stable release, open source under MPL-2.0.

@@ -6,7 +6,7 @@
     <AssemblyName>Gorilla</AssemblyName>
     <RootNamespace>Gorilla</RootNamespace>
     <TargetExt>.rhp</TargetExt>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Copyright>Copyright (c) 2026 the Gorilla authors. Licensed under MPL-2.0.</Copyright>
     <PackageLicenseExpression>MPL-2.0</PackageLicenseExpression>
     <Title>Gorilla</Title>
@@ -30,9 +30,14 @@
     <Reference Include="System.Runtime.Serialization" />
   </ItemGroup>
 
+  <!-- The test harness is only compiled for in-Rhino testing, never in a release. -->
+  <ItemGroup Condition="'$(GorillaSelfTest)' != 'true'">
+    <Compile Remove="Testing\**" />
+  </ItemGroup>
+
   <ItemGroup>
     <Compile Include="..\Shared\*.cs" Link="Shared\%(Filename)%(Extension)" />
-    <EmbeddedResource Include="EmbeddedResources\*" LogicalName="Gorilla.EmbeddedResources.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="EmbeddedResources\*" LogicalName="Gorilla.EmbeddedResources.%(Filename)%(Extension)" Condition="'$(GorillaSelfTest)' != 'true'" />
   </ItemGroup>
 
 </Project>

@@ -278,7 +278,7 @@ namespace Gorilla
 
         int layerOverride = -1;
         if (!string.IsNullOrWhiteSpace(setting?.Layer))
-          layerOverride = EnsureLayer(rhinoDoc, setting.Layer.Trim());
+          layerOverride = Layers.Ensure(rhinoDoc, setting.Layer.Trim());
 
         var goos = comp.Params.Input[0].VolatileData.AllData(true).ToList();
         BakeAndHarvest(rhinoDoc, goos, toBlockSpace, layerOverride, result);
@@ -345,30 +345,6 @@ namespace Gorilla
       {
         rhinoDoc.Views.RedrawEnabled = redraw;
       }
-    }
-
-    /// <summary>Finds or creates a layer by full path ("Doors::Frame").</summary>
-    private static int EnsureLayer(RhinoDoc doc, string fullPath)
-    {
-      int existing = doc.Layers.FindByFullPath(fullPath, -1);
-      if (existing >= 0) return existing;
-
-      Guid parent = Guid.Empty;
-      string path = null;
-      int index = -1;
-      foreach (string part in fullPath.Split(new[] { "::" }, StringSplitOptions.RemoveEmptyEntries))
-      {
-        path = path == null ? part : path + "::" + part;
-        index = doc.Layers.FindByFullPath(path, -1);
-        if (index < 0)
-        {
-          var layer = new Layer { Name = part.Trim(), ParentLayerId = parent };
-          index = doc.Layers.Add(layer);
-          if (index < 0) return -1;
-        }
-        parent = doc.Layers[index].Id;
-      }
-      return index;
     }
 
     private IEnumerable<IGH_Component> Components(Guid componentGuid) =>
