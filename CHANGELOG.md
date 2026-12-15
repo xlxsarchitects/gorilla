@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.1 – 2026-12-15
+
+- Fix: installing through the Rhino Package Manager showed Gorilla as installed but loaded no
+  commands or Grasshopper components. The published package contained a second package instead
+  of the plug-in files. 1.2.1 is pushed directly from `build.ps1`; 1.0.0 and 1.2.0 are withdrawn.
+- `build.ps1` checks the package before finishing and can publish (`-Publish`) and check the
+  published package (`-Verify <version>`).
+- Package manifest: food4rhino description, link and author.
+
 ## 1.2.0 – 2026-12-10
 
 - **Gorilla API for scripts and AI agents**: `describe`, `define`, `configure`, `insert`, `edit`,
